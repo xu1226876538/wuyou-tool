@@ -79,7 +79,7 @@ details{margin-top:8px}summary{cursor:pointer;font-weight:600;font-size:14px;pad
 <body>
 <div class="wrap">
   <h1>无忧Meta <span style="color:var(--mut);font-size:15px">/ 捡漏 · 寄售 · 设置</span></h1>
-  <div class="sub">v1.0.0 · 构建日期 2026-12-29 · 账号/密码/token/支付密码只存页面内存，刷新即清</div>
+  <div class="sub">v1.0.24 · 构建日期 2026-12-29 · 账号/密码/token/支付密码只存页面内存，刷新即清</div>
 
   <div class="notice" id="noticeBar"><b>公告</b> <span id="noticeText">正在加载最新公告…（点这里刷新）</span></div>
 
@@ -92,6 +92,7 @@ details{margin-top:8px}summary{cursor:pointer;font-weight:600;font-size:14px;pad
   <div class="tabs">
     <button data-tab="buy" class="on">捡漏</button>
     <button data-tab="sell">寄售</button>
+    <button data-tab="quote">行情</button>
     <button data-tab="set">设置</button>
   </div>
 
@@ -156,12 +157,15 @@ details{margin-top:8px}summary{cursor:pointer;font-weight:600;font-size:14px;pad
         <label class="f">上架数量（件）<input id="sellQty" type="number" min="1" value="1"></label>
         <label class="f">上架价格 ¥<input id="sellPrice" type="number" step="0.01" min="0" placeholder="如 10"></label>
         <label class="f">线程数<input id="sellThreads" type="number" min="1" max="20" value="3"></label>
+        <label class="f">支付密码（上架必填，只存页面内存）<input id="sellPayPwd" type="password" autocomplete="off" placeholder="平台支付密码"></label>
       </div>
       <div class="row">
         <button class="btn" id="btnLoadAssets">加载藏品</button>
+        <button class="btn" id="btnSellStats">查看上架统计</button>
         <button class="btn pri" id="btnBatchList">批量上架</button>
-        <button class="btn dan" id="btnStopSell" disabled>停止</button>
+        <button class="btn dan" id="btnStopSell">停止</button>
       </div>
+      <div id="assetsSummary"></div><div id="sellStats"></div>
       <div class="hint" id="assetsHint">选了藏品名+数量则自动取前 N 件未挂售的；也可以在列表里手动勾选（手动勾选优先）。</div>
       <div id="assetsBox"></div>
     </div>
@@ -177,6 +181,19 @@ details{margin-top:8px}summary{cursor:pointer;font-weight:600;font-size:14px;pad
   </section>
 
   <!-- ============ 设置 ============ -->
+  <section id="tab-quote" hidden>
+    <div class="card">
+      <h2>交易量查询</h2>
+      <div class="grid2">
+        <label class="f">藏品名关键词（留空查全部）<input id="quoteKeyword" placeholder="如：金凤报喜"></label>
+        <label class="f">查询成交记录条数<input id="quotePages" type="number" min="1" max="50" value="10"></label>
+      </div>
+      <div class="row"><button class="btn pri" id="btnQuote">查询交易量</button><button class="btn" id="btnQuoteMarket">查市场挂单量</button></div>
+      <div class="hint" id="quoteHint">需先在「设置」登录一个账号。成交记录来自平台市场成交接口，按藏品汇总件数、金额、均价、最新成交价。</div>
+      <div id="quoteBox"></div>
+    </div>
+  </section>
+
   <section id="tab-set" hidden>
     <div class="card">
       <h2>账号（多账号）</h2>
@@ -235,7 +252,7 @@ details{margin-top:8px}summary{cursor:pointer;font-weight:600;font-size:14px;pad
       <label class="f">接口基址<input id="apiBase" value="https://api.shengqingqy.cn"></label>
       <label class="f">下单 body 模板（占位符 {marketId} {id} {productId} {price} {quantity}）<textarea id="tplOrder">{"marketId":"{marketId}","id":"{id}","productId":"{productId}","price":{price},"quantity":{quantity}}</textarea></label>
       <label class="f">批量下单 body 模板（{items} 为订单数组JSON）<textarea id="tplBatch">{"items":{items}}</textarea></label>
-      <label class="f">上架 body 模板（{nftId} {id} {productId} {price} {quantity}）<textarea id="tplList">{"nftId":"{nftId}","id":"{id}","productId":"{productId}","price":{price},"quantity":{quantity}}</textarea></label>
+      <label class="f">上架 body 模板（{type} {id} {price} {payPassword} {payTypes}）<textarea id="tplList">{"type":{type},"price":"{price}","id":"{id}","password":"{payPassword}","payTypes":"{payTypes}"}</textarea></label>
       <label class="f">下架请求（方法+路径，{id} 为挂单id；推测未实测）<input id="tplDelist" value="POST /market/app/market/{id}"></label>
       <label class="f">下架 body 模板<textarea id="tplDelistBody">{}</textarea></label>
       <label class="f">支付 body 模板（{orderId} {orderSn} {payPassword} {amount}）<textarea id="tplPay">{"orderId":"{orderId}","orderSn":"{orderSn}","payPassword":"{payPassword}","amount":{amount}}</textarea></label>
@@ -330,7 +347,7 @@ async function fetchAll(acc,path,name,extra){
   return all;
 }
 function pick(o,keys){for(var i=0;i<keys.length;i++){var v=o&&o[keys[i]];if(v!==undefined&&v!==null&&v!=="")return v}return""}
-function idOf(o){return pick(o,["id","marketId","nftId","goodsId","assetId","listingId","orderId","orderSn","sn"])}
+function idOf(o){var ks=["nftId","id","marketId","goodsId","assetId","listingId","orderId","orderSn","sn"];for(var i=0;i<ks.length;i++){var v=o[ks[i]];if(v!==undefined&&v!==null&&v!==""&&v!==0&&v!=="0")return v}return ""}
 function nameOf(o){return pick(o,["nftName","productName","name","title","goodsName","collectibleName","boxName"])||"(未命名)"}
 function priceOf(o){var v=parseFloat(pick(o,["price","salePrice","sellPrice","amount","unitPrice","marketPrice"]));return isNaN(v)?null:v}
 function fillTpl(tpl,vars){
@@ -462,7 +479,7 @@ async function loadMarket(){
   renderList($("marketBox"),shown,"mkt");
   marketItems._shown=shown;
   $("marketHint").textContent="市场共 "+marketItems.length+" 条挂单"+(kw?"，关键词「"+kw+"」筛出 "+shown.length+" 条":"")+"。勾选后批量下单，或不勾选按限价自动挑。";
-  log("市场挂单加载完成："+marketItems.length+" 条","ok");
+  log("市场挂单加载完成："+marketItems.length+" 条","ok");if(marketItems.length)log("市场字段示例："+JSON.stringify(marketItems[0]).slice(0,300));
   return marketItems;
 }
 async function marketStats(){
@@ -472,10 +489,10 @@ async function marketStats(){
     var items=kw?marketItems.filter(function(it){return nameOf(it).indexOf(kw)>=0}):marketItems;
     var prices=items.map(priceOf).filter(function(p){return p!==null}).sort(function(a,b){return a-b});
     if(!prices.length){log("市场统计：没有可解析的价格","warn");return}
-    var tiers={};prices.forEach(function(p){tiers[p]=(tiers[p]||0)+1});
+    var totalCount=items.reduce(function(a,it){return a+(parseInt(it.count||it.num||it.quantity)||1)},0);var tiers={};items.forEach(function(it){var p=priceOf(it);if(p!==null)tiers[p]=(tiers[p]||0)+(parseInt(it.count||it.num||it.quantity)||1)});
     var top=Object.keys(tiers).sort(function(a,b){return a-b}).slice(0,5).map(function(p){return "¥"+p+"×"+tiers[p]}).join("，");
-    log("市场统计"+(kw?"「"+kw+"」":"")+"：共 "+items.length+" 条，最低 ¥"+prices[0]+"，最高 ¥"+prices[prices.length-1]+"，前5档："+top,"ok");
-    $("marketHint").textContent="统计：共 "+items.length+" 条，最低 ¥"+prices[0]+"，最高 ¥"+prices[prices.length-1]+"，前5档 "+top;
+    log("市场统计"+(kw?"「"+kw+"」":"")+"：共 "+totalCount+" 件（"+items.length+" 条），最低 ¥"+prices[0]+"，最高 ¥"+prices[prices.length-1]+"，前5档："+top,"ok");
+    $("marketHint").textContent="统计：共 "+totalCount+" 件（"+items.length+" 条），最低 ¥"+prices[0]+"，最高 ¥"+prices[prices.length-1]+"，前5档 "+top;
   }catch(e){}
 }
 function extractPayLink(o,depth){
@@ -606,17 +623,23 @@ async function loadAssets(){
   log("加载藏品中（"+mask(acc.username)+"）…");
   assets=await fetchAll(acc,path,"我的藏品");
   renderList($("assetsBox"),assets,"asset");
-  var names={};assets.forEach(function(a){names[nameOf(a)]=(names[nameOf(a)]||0)+1});
-  $("sellNameSel").innerHTML='<option value="">（手动勾选）</option>'+Object.keys(names).map(function(n){return '<option value="'+esc(n)+'">'+esc(n)+" ×"+names[n]+"</option>"}).join("");
+  var names={},counts={},totalNum=0;assets.forEach(function(a){var n=nameOf(a);names[n]=(names[n]||0)+1;var c=parseInt(a.num)||1;counts[n]=(counts[n]||0)+c;totalNum+=c});
+  window.__assetCounts=counts;window.__assetTotal=totalNum;$("assetsSummary").innerHTML='<div class="hint" style="font-size:14px;color:#1c2434">藏品数量：共 <b>'+totalNum+'</b> 件，'+Object.keys(counts).length+' 种<br>'+Object.keys(counts).map(function(n){return esc(n)+' ×'+counts[n]}).join('　')+'</div>';
+  $("sellNameSel").innerHTML='<option value="">（手动勾选）</option>'+Object.keys(names).map(function(n){return '<option value="'+esc(n)+'">'+esc(n)+" ×"+(counts[n]||names[n])+"</option>"}).join("");
   $("assetsHint").textContent="共 "+assets.length+" 件，"+Object.keys(names).length+" 种。选藏品名+数量自动取，或手动勾选。";
-  log("藏品加载完成："+assets.length+" 件","ok");
+  log("藏品加载完成："+assets.length+" 件","ok");if(assets.length)log("藏品字段示例："+JSON.stringify(assets[0]).slice(0,500));
 }
 async function batchList(){
+  if(window.__listing){log("上架正在运行，别重复点","warn");return}window.__listing=true;$("btnBatchList").disabled=true;
+  try{await batchListInner()}finally{window.__listing=false;$("btnBatchList").disabled=false}
+}
+async function batchListInner(){
   var acc=sellAcc();
   if(!acc&&!sim()){log("请先添加并登录账号","warn");switchTab("set");return}
   if(!acc)acc={username:"模拟账号",token:""};
   var price=parseFloat($("sellPrice").value);
   if(isNaN(price)||price<=0){log("请填上架价格","warn");return}
+  if(!sim()&&!$("sellPayPwd").value){log("请先填支付密码（寄售页上架卡里）","warn");return}
   var targets=checkedItems("asset",assets);
   if(!targets.length){
     var nm=$("sellNameSel").value,qty=Math.max(1,parseInt($("sellQty").value)||1);
@@ -628,27 +651,71 @@ async function batchList(){
   }
   if(sim()&&!targets.length)targets=[{id:"SIM-"+Date.now(),nftName:$("sellNameSel").value||"模拟藏品",productId:"SIM"}];
   if(!targets.length){log("没有可上架的藏品（可能已挂售）","warn");return}
-  if(!(await guardReal("批量上架 "+targets.length+" 件")))return;
+  if(!sim()&&$("sellKind").value!=="box"){
+    var qtyWanted=Math.max(1,parseInt($("sellQty").value)||1),expanded=[];
+    for(var g of targets){
+      try{
+        var collected=[];
+        for(var pg=1;pg<=20&&collected.length<qtyWanted+30;pg++){
+          var gj=await api(acc,"GET","/product/app/member/nft/list?nftId="+encodeURIComponent(g.nftId||idOf(g))+"&pageNum="+pg+"&pageSize=100",undefined,"展开藏品组");
+          var rows=extractList(gj);
+          if(!rows.length)break;
+          collected=collected.concat(rows.filter(function(r){return !r.hasMarket&&String(r.statusDesc||"").indexOf("寄售")<0}));
+        }
+        log("展开 "+nameOf(g)+"：找到未上架 "+collected.length+" 件");
+        expanded=expanded.concat(collected.slice(0,qtyWanted+30));window.__sellWanted=qtyWanted;
+      }catch(e){expanded.push(g)}
+    }
+    if(expanded.length)targets=expanded;
+  }
+  if(!(await guardReal("批量上架 "+(window.__sellWanted||targets.length)+" 件")))return;
   sellStop=false;$("btnStopSell").disabled=false;
-  var threads=Math.max(1,parseInt($("sellThreads").value)||3),ok=0,fail=0;
-  log((sim()?"[模拟] ":"")+"批量上架 "+targets.length+" 件，¥"+price+"，线程 "+threads);
+  var threads=Math.max(1,parseInt($("sellThreads").value)||3),ok=0,fail=0;if(window.__sellWanted)threads=1;
+  log((sim()?"[模拟] ":"")+"批量上架 "+(window.__sellWanted||targets.length)+" 件，¥"+price+"，线程 "+threads);
   await pool(targets,threads,async function(it){
+    if(window.__sellWanted&&ok>=window.__sellWanted)return;
     try{
-      var body=fillTpl($("tplList").value,{nftId:idOf(it),id:idOf(it),productId:pick(it,["productId","nftId","goodsId"]),price:price,quantity:1});
-      if(sim()){log("[模拟] POST /market/app/market ["+mask(acc.username)+"] body="+JSON.stringify(body));ok++}
-      else{await api(acc,"POST","/market/app/market",body,"寄售上架");ok++;log("✓ 上架 "+nameOf(it)+" ¥"+price,"ok")}
+      var payTypes=window.__payTypesCache||"",listType=$("sellKind").value==="box"?1:2,listId=it.id||idOf(it);
+      if(!sim()&&!payTypes){
+        var candIds=[it.id,it.nftId,it.productId,it.marketId].filter(function(v,i,a){return v&&v!=="0"&&a.indexOf(v)===i});
+        outer:for(var tryT of [listType,listType===1?2:1]){
+          for(var cid of candIds){
+            for(var attempt=0;attempt<6;attempt++){
+              try{var pre=await api(acc,"GET","/market/app/market/preMark?type="+tryT+"&id="+encodeURIComponent(cid),undefined,"上架预检");
+                var pts=(pre.data&&pre.data.payType)||[];payTypes=pts.map(function(x){return x.type!==undefined?x.type:x}).join(",");listType=tryT;listId=cid;break outer}
+              catch(e){if(String(e.message).indexOf("市场火爆")>=0){log("市场火爆，等 2 秒重试…","warn");await new Promise(function(r){setTimeout(r,2000)});continue}break}
+            }
+          }
+        }
+        if(!payTypes){log("这件预检没通过（可能已寄售），跳过换下一件","warn");throw new Error("预检未通过，已跳过")}window.__payTypesCache=payTypes;
+      }
+      var body=fillTpl($("tplList").value,{type:listType,nftId:listId,id:listId,productId:pick(it,["productId","nftId","goodsId"]),price:price.toFixed(2),quantity:1,payPassword:$("sellPayPwd").value,payTypes:payTypes});
+      if(sim()){var shown=JSON.parse(JSON.stringify(body));if(shown.password)shown.password="******";log("[模拟] POST /market/app/market ["+mask(acc.username)+"] body="+JSON.stringify(shown));ok++}
+      else{for(var att=0;;att++){try{await api(acc,"POST","/market/app/market",body,"寄售上架");break}catch(e){if(!sellStop&&att<12&&(String(e.message).indexOf("市场火爆")>=0||String(e.message).indexOf("过于频繁")>=0||String(e.message).indexOf("业务处理中")>=0)){await new Promise(function(r){setTimeout(r,2500)});continue}throw e}}ok++;log("✓ 上架 "+nameOf(it)+" ¥"+price+"（"+ok+(window.__sellWanted?"/"+window.__sellWanted:"")+"）","ok");await new Promise(function(r){setTimeout(r,300)})}
     }catch(e){fail++;log("上架失败 "+nameOf(it)+"："+e.message,"err")}
-  },function(){return sellStop});
+  },function(){return sellStop||(window.__sellWanted&&ok>=window.__sellWanted)});
+  window.__sellWanted=0;
   $("btnStopSell").disabled=true;
   log("上架完成：成功 "+ok+"，失败 "+fail,ok?"ok":"warn");
   if(ok&&!sim())loadListings().catch(function(){});
 }
+function renderSellStats(){
+  var listed=listings.reduce(function(a,l){return a+(parseInt(l.num||l.count||l.quantity)||1)},0),total=window.__assetTotal||0;
+  var byName={};listings.forEach(function(l){var n=nameOf(l);byName[n]=(byName[n]||0)+(parseInt(l.num||l.count||l.quantity)||1)});
+  var remain=total?Math.max(0,total-listed):null;
+  $("sellStats").innerHTML='<div class="hint" style="font-size:14px;color:#1c2434">已上架：<b>'+listed+'</b> 件'+(remain!==null?'　还能寄售：<b>'+remain+'</b> 件（藏品共 '+total+' 件）':'（先加载藏品看还能寄售多少）')+(listed?'<br>'+Object.keys(byName).map(function(n){return esc(n)+' 已上架 ×'+byName[n]}).join('　'):'')+(listings.length?'<br><b>寄售价格（平台按藏品合并，价格为该藏品最低挂价）：</b><br>'+listings.map(function(l){return esc(nameOf(l))+' ¥'+(l.price!==undefined?l.price:(priceOf(l)||"?"))+' ×'+(parseInt(l.num||l.count||l.quantity)||1)}).join('<br>'):'')+'</div>';
+}
 async function loadListings(){
   var acc=sellAcc();
   if(!acc||!acc.token){log("加载寄售需先登录账号","warn");switchTab("set");return}
-  listings=await fetchAll(acc,"/market/app/market/userList","我的寄售");
+  listings=[];
+  for(var lt of ["1","2","","sellStatus=1","sellStatus=2"]){
+    try{var part=await fetchAll(acc,"/market/app/market/userList"+(lt?(lt.indexOf("=")>0?"?"+lt:"?type="+lt):""),"我的寄售");
+      part.forEach(function(l){var k=String(idOf(l))+"|"+nameOf(l)+"|"+(l.price||"");if(!listings.some(function(x){return String(idOf(x))+"|"+nameOf(x)+"|"+(x.price||"")===k}))listings.push(l)});
+      log("寄售 type="+(lt||"无")+"："+part.length+" 条")}catch(e){}
+  }
   renderList($("listingsBox"),listings,"listing");
-  log("我的寄售："+listings.length+" 条","ok");
+  log("我的寄售："+listings.length+" 条","ok");if(listings.length)log("寄售字段示例："+JSON.stringify(listings[0]).slice(0,300));renderSellStats();
 }
 async function batchDelist(){
   var acc=sellAcc();
@@ -666,27 +733,60 @@ async function batchDelist(){
       if(sim()){log("[模拟] "+m[1]+" "+path+" body="+JSON.stringify(body));ok++}
       else{await api(acc,m[1],path,body,"寄售下架");ok++;log("✓ 下架 "+nameOf(it),"ok")}
     }catch(e){fail++;log("下架失败 "+nameOf(it)+"："+e.message,"err")}
-  },function(){return sellStop});
+  },function(){return sellStop||(window.__sellWanted&&ok>=window.__sellWanted)});
+  window.__sellWanted=0;
   $("btnStopSell").disabled=true;
   log("下架完成：成功 "+ok+"，失败 "+fail,ok?"ok":"warn");
   if(ok&&!sim())loadListings().catch(function(){});
+}
+
+async function queryVolume(){
+  var acc=logged()[0];
+  if(!acc){log("查交易量需先登录账号（设置页）","warn");switchTab("set");return}
+  var pages=Math.min(50,Math.max(1,parseInt($("quotePages").value)||10)),kw=$("quoteKeyword").value.trim(),all=[];
+  log("查询成交记录中，最多 "+pages+" 页…");
+  for(var pg=1;pg<=pages;pg++){
+    try{
+      var j=await api(acc,"GET","/market/app/market/record/list?pageNum="+pg+"&pageSize=100",undefined,"成交记录");
+      var rows=extractList(j);
+      if(pg===1&&rows.length)log("成交字段示例："+JSON.stringify(rows[0]).slice(0,300));
+      if(!rows.length)break;
+      all=all.concat(rows);
+      if(rows.length<100)break;
+    }catch(e){break}
+  }
+  if(kw)all=all.filter(function(r){return nameOf(r).indexOf(kw)>=0});
+  var agg={};
+  all.forEach(function(r){
+    var n=nameOf(r)||"未知",pr=priceOf(r)||0,c=parseInt(r.count||r.num||r.quantity)||1;
+    if(!agg[n])agg[n]={name:n,count:0,amount:0,last:pr,lastTime:r.createTime||r.tradeTime||r.time||""};
+    agg[n].count+=c;agg[n].amount+=pr*c;
+  });
+  var list=Object.keys(agg).map(function(k){return agg[k]}).sort(function(a,b){return b.count-a.count});
+  var totC=list.reduce(function(a,x){return a+x.count},0),totA=list.reduce(function(a,x){return a+x.amount},0);
+  $("quoteHint").textContent="共 "+all.length+" 条成交记录，合计 "+totC+" 件，成交额 ¥"+totA.toFixed(2)+"。";
+  $("quoteBox").innerHTML=list.map(function(x){
+    return '<div class="item"><b>'+esc(x.name)+'</b> 成交 '+x.count+' 件 · 成交额 ¥'+x.amount.toFixed(2)+' · 均价 ¥'+(x.count?(x.amount/x.count).toFixed(2):"0")+' · 最新 ¥'+x.last+(x.lastTime?' · '+esc(String(x.lastTime)):"")+'</div>';
+  }).join("")||'<div class="hint">没有查到成交记录，把日志发我看接口返回。</div>';
+  log("交易量查询完成："+totC+" 件，¥"+totA.toFixed(2),"ok");
 }
 /* ---------- 界面 ---------- */
 function switchTab(t){
   curTab=t;
   Array.prototype.forEach.call(document.querySelectorAll(".tabs button"),function(b){b.classList.toggle("on",b.dataset.tab===t)});
-  $("tab-buy").hidden=t!=="buy";$("tab-sell").hidden=t!=="sell";$("tab-set").hidden=t!=="set";
+  $("tab-buy").hidden=t!=="buy";$("tab-sell").hidden=t!=="sell";$("tab-quote").hidden=t!=="quote";$("tab-set").hidden=t!=="set";
   updateBigBtn();
 }
 function updateBigBtn(){
   var b=$("bigBtn");
   b.classList.toggle("stop",looping);
-  b.textContent=curTab==="buy"?(looping?"停止循环连点":(sim()?"模拟批量下单":"开始批量下单")):curTab==="sell"?(sim()?"模拟批量上架":"批量上架"):"全部登录";
+  b.textContent=curTab==="buy"?(looping?"停止循环连点":(sim()?"模拟批量下单":"开始批量下单")):curTab==="sell"?(sim()?"模拟批量上架":"批量上架"):curTab==="quote"?"查询交易量":"全部登录";
 }
 Array.prototype.forEach.call(document.querySelectorAll(".tabs button"),function(b){b.onclick=function(){switchTab(b.dataset.tab)}});
 $("bigBtn").onclick=function(){
   if(curTab==="buy"){if(looping)buyStop=true;else batchOrder()}
   else if(curTab==="sell")batchList();
+  else if(curTab==="quote")queryVolume();
   else loginAll();
 };
 async function loginAll(){
@@ -739,10 +839,13 @@ $("btnNoticeStop").onclick=function(){
 $("btnWxTest").onclick=function(){wxPush("无忧Meta工具测试","WxPusher 通道测试 "+now())};
 $("btnLoadMarket").onclick=function(){loadMarket().catch(function(){})};
 $("btnMarketStats").onclick=function(){marketStats()};
+$("btnQuote").onclick=function(){queryVolume()};
+$("btnQuoteMarket").onclick=function(){switchTab("buy");$("buyKeyword").value=$("quoteKeyword").value;loadMarket().then(function(){marketStats()})};
 $("btnBatchOrder").onclick=batchOrder;
 $("btnLoop").onclick=loopOrder;
 $("btnStopBuy").onclick=function(){buyStop=true;log("已请求停止下单/循环","warn")};
-$("btnLoadAssets").onclick=function(){loadAssets().catch(function(){})};
+$("btnLoadAssets").onclick=function(){loadAssets().then(function(){return loadListings()}).catch(function(){})};
+$("btnSellStats").onclick=function(){loadListings().catch(function(){})};
 $("btnBatchList").onclick=batchList;
 $("btnStopSell").onclick=function(){sellStop=true;log("已请求停止寄售操作","warn")};
 $("btnLoadListings").onclick=function(){loadListings().catch(function(){})};
@@ -768,7 +871,7 @@ $("btnLogToggle").onclick=function(e){
   $("btnLogToggle").textContent=hide?"展开":"折叠";
 };
 renderAccounts();renderOrders();refreshStatus();updateBigBtn();
-log("无忧Meta批量工具 v1.0.0（2026-12-29）。模拟模式默认开。先到「设置」添加账号登录，再回「捡漏/寄售」。");
+log("无忧Meta批量工具 v1.0.24（2026-12-29）。模拟模式默认开。先到「设置」添加账号登录，再回「捡漏/寄售」。");
 log("公告接口已实测可用；登录后接口参数未实测，失败日志会打请求名+账号+返回原文前300字。","warn");
 loadNotices(false).catch(function(){});
 </script>
